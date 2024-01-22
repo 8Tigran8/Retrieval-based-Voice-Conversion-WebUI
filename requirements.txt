@@ -4,8 +4,8 @@ numpy
 scipy
 librosa==0.9.1
 llvmlite
-fairseq==0.12.2
-faiss-cpu==1.7.3
+fairseq
+faiss-cpu
 gradio==3.34.0
 Cython
 pydub>=0.25.1
