@@ -1,5 +1,18 @@
 import os
 import sys
+import warnings
+
+# Отключаем телеметрию/аналитику Gradio (иногда даёт таймауты и лишний шум в логах).
+# Должно быть ДО import gradio.
+os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "false")
+os.environ.setdefault("GRADIO_MESSAGING_ENABLED", "false")
+os.environ.setdefault("GRADIO_ENABLE_ANALYTICS", "false")
+
+# Сразу подавить шумные предупреждения (OpenSSL, urllib3 и т.д.)
+warnings.filterwarnings("ignore", message=".*OpenSSL.*")
+warnings.filterwarnings("ignore", message=".*urllib3.*")
+warnings.filterwarnings("ignore", category=UserWarning, module="urllib3")
+
 from dotenv import load_dotenv
 
 now_dir = os.getcwd()
@@ -16,7 +29,16 @@ from infer.lib.train.process_ckpt import (
 from i18n.i18n import I18nAuto
 from configs.config import Config
 from sklearn.cluster import MiniBatchKMeans
-import torch, platform
+import torch
+import platform
+
+# PyTorch 2.6+ по умолчанию weights_only=True; чекпоинты fairseq/HuBERT требуют weights_only=False
+_orig_torch_load = torch.load
+def _patched_torch_load(*args, **kwargs):
+    kwargs.setdefault("weights_only", False)
+    return _orig_torch_load(*args, **kwargs)
+torch.load = _patched_torch_load
+
 import numpy as np
 import gradio as gr
 import faiss
@@ -32,10 +54,10 @@ import threading
 import shutil
 import logging
 
-
 logging.getLogger("numba").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
-
+logging.getLogger("urllib3").setLevel(logging.WARNING)
+logging.getLogger("gradio").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 tmp = os.path.join(now_dir, "TEMP")
@@ -163,11 +185,14 @@ def change_choices():
     for name in os.listdir(weight_root):
         if name.endswith(".pth"):
             names.append(name)
+    # Обновление индексов должно учитывать и `index_root` (logs/),
+    # и `outside_index_root` (assets/indices/), иначе refresh "теряет" пользовательские индексы.
     index_paths = []
-    for root, dirs, files in os.walk(index_root, topdown=False):
-        for name in files:
-            if name.endswith(".index") and "trained" not in name:
-                index_paths.append("%s/%s" % (root, name))
+    for root in [index_root, outside_index_root]:
+        for r, dirs, files in os.walk(root, topdown=False):
+            for name in files:
+                if name.endswith(".index") and "trained" not in name:
+                    index_paths.append("%s/%s" % (r, name))
     return {"choices": sorted(names), "__type__": "update"}, {
         "choices": sorted(index_paths),
         "__type__": "update",
@@ -176,6 +201,44 @@ def change_choices():
 
 def clean():
     return {"value": "", "__type__": "update"}
+
+
+def vc_single_wrapper(
+    spk_item,
+    input_audio_path,
+    vc_transform0,
+    f0_file,
+    f0method0,
+    file_index1,
+    file_index2,
+    index_rate1,
+    filter_radius0,
+    resample_sr0,
+    rms_mix_rate0,
+    protect0,
+):
+    """Обёртка, чтобы любая ошибка показывалась в «输出信息», а не только «Ошибка»."""
+    try:
+        return vc.vc_single(
+            spk_item,
+            input_audio_path,
+            vc_transform0,
+            f0_file,
+            f0method0,
+            file_index1,
+            file_index2,
+            index_rate1,
+            filter_radius0,
+            resample_sr0,
+            rms_mix_rate0,
+            protect0,
+        )
+    except Exception as e:
+        err_msg = "".join(traceback.format_exception(type(e), e, e.__traceback__))
+        logger.exception("vc_single failed")
+        # Gradio Audio не принимает None — отдаём тишину (1 сэмпл), иначе postprocess падает
+        empty_audio = (16000, np.zeros(1, dtype=np.float32))
+        return err_msg, empty_audio
 
 
 def export_onnx(ModelPath, ExportedPath):
@@ -946,7 +1009,7 @@ with gr.Blocks(title="RVC WebUI") as app:
                             )
 
                         but0.click(
-                            vc.vc_single,
+                            vc_single_wrapper,
                             [
                                 spk_item,
                                 input_audio0,
@@ -1608,10 +1671,11 @@ with gr.Blocks(title="RVC WebUI") as app:
             except:
                 gr.Markdown(traceback.format_exc())
 
+    # Gradio 4.x deprecated queue(concurrency_count=..., max_size=...); use launch only
     if config.iscolab:
-        app.queue(concurrency_count=511, max_size=1022).launch(share=True)
+        app.launch(share=True)
     else:
-        app.queue(concurrency_count=511, max_size=1022).launch(
+        app.launch(
             server_name="0.0.0.0",
             inbrowser=not config.noautoopen,
             server_port=config.listen_port,

@@ -274,11 +274,7 @@ class AudioAPI:
         conv_input = infer_wav[None, None, : self.crossfade_frame + self.sola_search_frame]
         cor_nom = F.conv1d(conv_input, self.sola_buffer[None, None, :])
         cor_den = torch.sqrt(F.conv1d(conv_input**2, torch.ones(1, 1, self.crossfade_frame, device=self.config.device)) + 1e-8)
-        if sys.platform == "darwin":
-            _, sola_offset = torch.max(cor_nom[0, 0] / cor_den[0, 0])
-            sola_offset = sola_offset.item()
-        else:
-            sola_offset = torch.argmax(cor_nom[0, 0] / cor_den[0, 0])
+        sola_offset = int(torch.argmax(cor_nom[0, 0] / cor_den[0, 0]).item())
         logger.info(f"sola_offset = {sola_offset}")
         infer_wav = infer_wav[sola_offset : sola_offset + self.block_frame + self.crossfade_frame]
         infer_wav[: self.crossfade_frame] *= self.fade_in_window

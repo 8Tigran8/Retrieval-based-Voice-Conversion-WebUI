@@ -225,13 +225,38 @@ class Pipeline(object):
             and not isinstance(big_npy, type(None))
             and index_rate != 0
         ):
-            npy = feats[0].cpu().numpy()
-            if self.is_half:
-                npy = npy.astype("float32")
+            # Для faiss должны соблюдаться гарантии:
+            # - dtype float32
+            # - C-contiguous
+            # - без NaN/Inf
+            # Иначе иногда на macOS возможны segfault в нативных библиотеках.
+            npy = feats[0].detach().cpu().numpy()
+            if npy.dtype != np.float32:
+                npy = npy.astype(np.float32, copy=False)
+            if not np.isfinite(npy).all():
+                npy = np.nan_to_num(npy, nan=0.0, posinf=0.0, neginf=0.0)
+            npy = np.ascontiguousarray(npy, dtype=np.float32)
 
             # _, I = index.search(npy, 1)
             # npy = big_npy[I.squeeze()]
 
+            try:
+                # Ограничиваем потоки, чтобы снизить шанс краша в нативном коде.
+                faiss.omp_set_num_threads(1)
+            except Exception:
+                pass
+            logger.info(
+                "Index.search start: index_rate=%s npy.shape=%s npy.dtype=%s C_contig=%s strides=%s nan=%s inf=%s index.d=%s k=%s",
+                index_rate,
+                getattr(npy, "shape", None),
+                getattr(npy, "dtype", None),
+                bool(npy.flags["C_CONTIGUOUS"]),
+                getattr(npy, "strides", None),
+                int(np.isnan(npy).sum()),
+                int(np.isinf(npy).sum()),
+                getattr(index, "d", None),
+                8,
+            )
             score, ix = index.search(npy, k=8)
             weight = np.square(1 / score)
             weight /= weight.sum(axis=1, keepdims=True)
@@ -310,6 +335,16 @@ class Pipeline(object):
                 index = faiss.read_index(file_index)
                 # big_npy = np.load(file_big_npy)
                 big_npy = index.reconstruct_n(0, index.ntotal)
+                logger.info(
+                    "Index loaded: file=%s ntotal=%s index.d=%s big_npy.shape=%s dtype=%s",
+                    file_index,
+                    getattr(index, "ntotal", None),
+                    getattr(index, "d", None),
+                    getattr(big_npy, "shape", None),
+                    getattr(big_npy, "dtype", None),
+                )
+                # Важно: оставляем big_npy в float32.
+                # float16 иногда "сглаживает" различия retrieval-индекса и делает эффект index_rate менее заметным.
             except:
                 traceback.print_exc()
                 index = big_npy = None

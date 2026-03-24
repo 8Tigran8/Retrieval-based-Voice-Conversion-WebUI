@@ -1,0 +1,11 @@
+# Доп. пакеты для realtime GUI (gui_v1.py) на macOS.
+# Основной стек — как в requirements.txt (torch, fairseq, faiss и т.д.).
+FreeSimpleGUI>=5.2
+sounddevice>=0.4.6
+
+# Если окно gui_v1.py «пустое» / не кликается — это старый Tk у /usr/bin/python3.
+# Запуск без GUI: python3 tools/realtime_vc_cli.py --list-devices
+# (нужен только sounddevice из этого файла + зависимости проекта).
+
+# Для f0method fcpe в realtime / gui_v1:
+torchfcpe

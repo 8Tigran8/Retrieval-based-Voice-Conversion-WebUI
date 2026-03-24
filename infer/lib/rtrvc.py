@@ -35,6 +35,11 @@ def printt(strr, *args):
         print(strr % args)
 
 
+def _rvc_infer_quiet_logs() -> bool:
+    """RVC_INFER_QUIET=1 — не спамить в realtime (каждый аудиоблок)."""
+    return os.environ.get("RVC_INFER_QUIET", "").lower() in ("1", "true", "yes")
+
+
 # config.device=torch.device("cpu")########强制cpu测试
 # config.is_half=False########强制cpu测试
 class RVC:
@@ -332,14 +337,23 @@ class RVC:
             printt("Loading fcpe model")
             if "privateuseone" in str(self.device):
                 self.device_fcpe = "cpu"
+            elif str(self.device) == "mps":
+                # torchfcpe на MPS часто не укладывается в realtime (padding, мелкие ядра).
+                # RVC_FCPE_DEVICE=mps — принудительно оставить на GPU Apple.
+                self.device_fcpe = os.environ.get("RVC_FCPE_DEVICE", "cpu")
             else:
                 self.device_fcpe = self.device
             self.model_fcpe = spawn_bundled_infer_model(self.device_fcpe)
+        _fcpe_th = os.environ.get("RVC_FCPE_THRESHOLD", "0.006").strip()
+        try:
+            _fcpe_th_f = float(_fcpe_th)
+        except ValueError:
+            _fcpe_th_f = 0.006
         f0 = self.model_fcpe.infer(
             x.to(self.device_fcpe).unsqueeze(0).float(),
             sr=16000,
             decoder_mode="local_argmax",
-            threshold=0.006,
+            threshold=_fcpe_th_f,
         )
         f0 *= pow(2, f0_up_key / 12)
         return self.get_f0_post(f0)
@@ -391,13 +405,22 @@ class RVC:
                     printt(
                         "Invalid index. You MUST use added_xxxx.index but not trained_xxxx.index!"
                     )
-            else:
-                printt("Index search FAILED or disabled")
+            elif self.index_rate != 0:
+                # index_rate>0, но индекс не загружен — не путать с намеренным index_rate=0
+                if not _rvc_infer_quiet_logs():
+                    printt("Index search FAILED or disabled")
         except:
             traceback.print_exc()
-            printt("Index search FAILED")
+            if not _rvc_infer_quiet_logs():
+                printt("Index search FAILED")
         t3 = ttime()
         p_len = input_wav.shape[0] // 160
+        if p_len > 1024 and not getattr(self, "_p_len_warned", False):
+            printt(
+                "ВНИМАНИЕ: буфер >1024 кадров HuBERT (%s) — кэш F0 всего 1024, realtime может ломаться; уменьшите extra_time/block_time в GUI/CLI.",
+                p_len,
+            )
+            self._p_len_warned = True
         factor = pow(2, self.formant_shift / 12)
         return_length2 = int(np.ceil(return_length * factor))
         if self.if_f0 == 1:
@@ -451,11 +474,12 @@ class RVC:
                 infered_audio[:, : return_length * upp_res]
             )
         t5 = ttime()
-        printt(
-            "Spent time: fea = %.3fs, index = %.3fs, f0 = %.3fs, model = %.3fs",
-            t2 - t1,
-            t3 - t2,
-            t4 - t3,
-            t5 - t4,
-        )
+        if not _rvc_infer_quiet_logs():
+            printt(
+                "Spent time: fea = %.3fs, index = %.3fs, f0 = %.3fs, model = %.3fs",
+                t2 - t1,
+                t3 - t2,
+                t4 - t3,
+                t5 - t4,
+            )
         return infered_audio.squeeze()

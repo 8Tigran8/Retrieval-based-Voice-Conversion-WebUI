@@ -137,7 +137,16 @@ class Config:
         logger.info("overwrite preprocess_per to %d" % (self.preprocess_per))
 
     def device_config(self) -> tuple:
-        if torch.cuda.is_available():
+        # Realtime на Apple Silicon: MPS + torchfcpe/HuBERT часто >1 с на блок; CPU стабильнее.
+        # export RVC_FORCE_CPU=0 чтобы снова взять mps/cuda по правилам ниже.
+        if os.environ.get("RVC_FORCE_CPU", "").lower() in ("1", "true", "yes"):
+            logger.info("RVC_FORCE_CPU=1: device=cpu (override; для стабильного realtime на Mac)")
+            self.device = self.instead = "cpu"
+            self.is_half = False
+            self.gpu_name = "forced-cpu"
+            self.gpu_mem = None
+            self.use_fp32_config()
+        elif torch.cuda.is_available():
             if self.has_xpu():
                 self.device = self.instead = "xpu:0"
                 self.is_half = True

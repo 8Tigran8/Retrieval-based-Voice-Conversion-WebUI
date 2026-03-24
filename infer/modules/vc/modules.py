@@ -209,20 +209,21 @@ class VC:
                 tgt_sr = resample_sr
             else:
                 tgt_sr = self.tgt_sr
+            index_used = os.path.exists(file_index) and index_rate != 0
             index_info = (
-                "Index:\n%s." % file_index
-                if os.path.exists(file_index)
-                else "Index not used."
+                "Index used: %s\n%s."
+                % (index_used, file_index if os.path.exists(file_index) else "Index path not found")
             )
             return (
                 "Success.\n%s\nTime:\nnpy: %.2fs, f0: %.2fs, infer: %.2fs."
                 % (index_info, *times),
                 (tgt_sr, audio_opt),
             )
-        except:
+        except Exception:
             info = traceback.format_exc()
             logger.warning(info)
-            return info, (None, None)
+            # Gradio Audio не принимает None — отдаём тишину
+            return info, (16000, np.zeros(1, dtype=np.float32))
 
     def vc_multi(
         self,
