@@ -3,6 +3,7 @@
 Скачивает только pretrained_v2 и uvr5_weights (если hubert, pretrained, rmvpe уже есть).
 Установка: pip install huggingface_hub
 """
+
 import shutil
 from pathlib import Path
 

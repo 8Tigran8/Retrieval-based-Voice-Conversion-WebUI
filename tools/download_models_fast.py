@@ -4,6 +4,7 @@
 Качает репозиторий целиком (параллельно), затем раскладывает файлы в assets/.
 Установка: pip install huggingface_hub
 """
+
 import shutil
 from pathlib import Path
 

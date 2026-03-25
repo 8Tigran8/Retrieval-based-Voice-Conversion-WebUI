@@ -140,7 +140,9 @@ class Config:
         # Realtime на Apple Silicon: MPS + torchfcpe/HuBERT часто >1 с на блок; CPU стабильнее.
         # export RVC_FORCE_CPU=0 чтобы снова взять mps/cuda по правилам ниже.
         if os.environ.get("RVC_FORCE_CPU", "").lower() in ("1", "true", "yes"):
-            logger.info("RVC_FORCE_CPU=1: device=cpu (override; для стабильного realtime на Mac)")
+            logger.info(
+                "RVC_FORCE_CPU=1: device=cpu (override; для стабильного realtime на Mac)"
+            )
             self.device = self.instead = "cpu"
             self.is_half = False
             self.gpu_name = "forced-cpu"

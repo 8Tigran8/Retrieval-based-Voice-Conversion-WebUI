@@ -202,7 +202,9 @@ def resolve_device_index(names, indices, needle: str) -> int:
     for name, idx in zip(names, indices):
         if name.lower() == needle_l:
             return int(idx)
-    matches = [(name, idx) for name, idx in zip(names, indices) if needle_l in name.lower()]
+    matches = [
+        (name, idx) for name, idx in zip(names, indices) if needle_l in name.lower()
+    ]
     if len(matches) == 1:
         return int(matches[0][1])
     if not matches:
@@ -286,7 +288,9 @@ class RealtimeCLI:
             pitch=float(cfg.get("pitch", 0)),
             formant=float(cfg.get("formant", 0)),
             block_time=float(cfg.get("block_time", 0.25)),
-            crossfade_time=float(cfg.get("crossfade_length", cfg.get("crossfade_time", 0.05))),
+            crossfade_time=float(
+                cfg.get("crossfade_length", cfg.get("crossfade_time", 0.05))
+            ),
             extra_time=float(cfg.get("extra_time", 2.5)),
             I_noise_reduce=bool(cfg.get("I_noise_reduce", False)),
             O_noise_reduce=bool(cfg.get("O_noise_reduce", False)),
@@ -359,21 +363,12 @@ class RealtimeCLI:
         self.gui.channels = (self.gui.channels_in, self.gui.channels_out)
         self.zc = self.gui.samplerate // 100
         self.block_frame = (
-            int(
-                np.round(
-                    self.gui.block_time * self.gui.samplerate / self.zc
-                )
-            )
-            * self.zc
+            int(np.round(self.gui.block_time * self.gui.samplerate / self.zc)) * self.zc
         )
         self._block_rt_seconds = self.block_frame / float(self.gui.samplerate)
         self.block_frame_16k = 160 * self.block_frame // self.zc
         self.crossfade_frame = (
-            int(
-                np.round(
-                    self.gui.crossfade_time * self.gui.samplerate / self.zc
-                )
-            )
+            int(np.round(self.gui.crossfade_time * self.gui.samplerate / self.zc))
             * self.zc
         )
         # В GUI min(crossfade, 4*zc) ≈ 40 ms @48k — начало каждого блока тянется с нуля →
@@ -387,10 +382,7 @@ class RealtimeCLI:
         self.sola_buffer_frame = min(self.crossfade_frame, _cap_zc_i * self.zc)
         self.sola_search_frame = self.zc
         self.extra_frame = (
-            int(
-                np.round(self.gui.extra_time * self.gui.samplerate / self.zc)
-            )
-            * self.zc
+            int(np.round(self.gui.extra_time * self.gui.samplerate / self.zc)) * self.zc
         )
         self.input_wav = torch.zeros(
             self.extra_frame
@@ -469,10 +461,7 @@ class RealtimeCLI:
 
     def start_stream(self):
         extra_settings = None
-        if (
-            "WASAPI" in (self.gui.sg_hostapi or "")
-            and self.gui.sg_wasapi_exclusive
-        ):
+        if "WASAPI" in (self.gui.sg_hostapi or "") and self.gui.sg_wasapi_exclusive:
             extra_settings = sd.WasapiSettings(exclusive=True)
         # Секунды буфера PortAudio: больше = плавнее, но задержка в разговоре выше.
         _lat = os.environ.get("RVC_STREAM_LATENCY_SEC", "0.55").strip()
@@ -563,9 +552,7 @@ class RealtimeCLI:
             )[:, 2:]
             self.rms_buffer[:] = indata[-4 * self.zc :]
             indata = indata[2 * self.zc - self.zc // 2 :]
-            db_threhold = (
-                librosa.amplitude_to_db(rms, ref=1.0)[0] < self.gui.threhold
-            )
+            db_threhold = librosa.amplitude_to_db(rms, ref=1.0)[0] < self.gui.threhold
             for i in range(db_threhold.shape[0]):
                 if db_threhold[i]:
                     indata[i * self.zc : (i + 1) * self.zc] = 0
@@ -653,9 +640,7 @@ class RealtimeCLI:
                 align_corners=True,
             )[0, 0, :-1]
             rms2 = torch.max(rms2, torch.zeros_like(rms2) + 1e-3)
-            infer_wav *= torch.pow(
-                rms1 / rms2, torch.tensor(1 - self.gui.rms_mix_rate)
-            )
+            infer_wav *= torch.pow(rms1 / rms2, torch.tensor(1 - self.gui.rms_mix_rate))
 
         # SOLA ищет сдвиг стыка; на Mac/CPU при шуме или длинных блоках argmax часто «промахивается»
         # и отрезает начало сегмента → неразборчивая речь. RVC_SIMPLE_CROSSFADE=1 — только плавный стык.
@@ -674,9 +659,7 @@ class RealtimeCLI:
             cor_den = torch.sqrt(
                 F.conv1d(
                     conv_input**2,
-                    torch.ones(
-                        1, 1, self.sola_buffer_frame, device=self.config.device
-                    ),
+                    torch.ones(1, 1, self.sola_buffer_frame, device=self.config.device),
                 )
                 + 1e-8
             )
@@ -732,7 +715,10 @@ class RealtimeCLI:
                         channels=int(outdata.shape[1]),
                         subtype="FLOAT",
                     )
-                    printt("RVC_RECORD_OUT: пишем в %s (первый блок после старта — подождите ~3–6 с)", _rec)
+                    printt(
+                        "RVC_RECORD_OUT: пишем в %s (первый блок после старта — подождите ~3–6 с)",
+                        _rec,
+                    )
                 self._record_file.write(outdata.copy())
             except Exception as ex:
                 if not getattr(self, "_record_err_logged", False):
@@ -762,13 +748,21 @@ class RealtimeCLI:
 
 def main():
     parser = argparse.ArgumentParser(description="Headless realtime RVC")
-    parser.add_argument("--list-devices", action="store_true", help="Print audio devices and exit")
-    parser.add_argument("--config", default="configs/inuse/config.json", help="JSON config path")
+    parser.add_argument(
+        "--list-devices", action="store_true", help="Print audio devices and exit"
+    )
+    parser.add_argument(
+        "--config", default="configs/inuse/config.json", help="JSON config path"
+    )
     parser.add_argument("--pth", help="Override .pth path")
     parser.add_argument("--index", help="Override .index path")
     parser.add_argument("--hostapi", help="Substring of host API (e.g. Core Audio)")
-    parser.add_argument("--input", dest="input_dev", help="Input device name (substring ok if unique)")
-    parser.add_argument("--output", dest="output_dev", help="Output device name (e.g. BlackHole 2ch)")
+    parser.add_argument(
+        "--input", dest="input_dev", help="Input device name (substring ok if unique)"
+    )
+    parser.add_argument(
+        "--output", dest="output_dev", help="Output device name (e.g. BlackHole 2ch)"
+    )
     parser.add_argument(
         "--pitch",
         type=float,
@@ -800,7 +794,10 @@ def main():
         cfg = load_config(cfg_path)
     else:
         cfg = default_config_dict()
-        printt("No config at %s — using defaults; use --pth --index --input --output", cfg_path)
+        printt(
+            "No config at %s — using defaults; use --pth --index --input --output",
+            cfg_path,
+        )
 
     defaults = default_config_dict()
     for k, v in defaults.items():
@@ -822,7 +819,9 @@ def main():
     if not cfg["pth_path"] or not cfg["index_path"]:
         raise SystemExit("Need pth_path and index_path in config or --pth / --index")
     if not cfg["sg_input_device"] or not cfg["sg_output_device"]:
-        raise SystemExit("Need sg_input_device and sg_output_device in config or --input / --output")
+        raise SystemExit(
+            "Need sg_input_device and sg_output_device in config or --input / --output"
+        )
 
     assert_ascii_paths(cfg["pth_path"], cfg["index_path"])
     for p in (cfg["pth_path"], cfg["index_path"]):

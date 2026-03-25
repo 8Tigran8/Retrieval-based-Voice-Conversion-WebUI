@@ -12,6 +12,7 @@
 
 Остановка: Ctrl+C
 """
+
 from __future__ import annotations
 
 import argparse
@@ -26,7 +27,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", default="MacBook Pro", help="Подстрока имени входа")
     parser.add_argument("--output", default="BlackHole", help="Подстрока имени выхода")
-    parser.add_argument("--hostapi", default="", help="Подстрока host API, пусто = первый")
+    parser.add_argument(
+        "--hostapi", default="", help="Подстрока host API, пусто = первый"
+    )
     args = parser.parse_args()
 
     sd._terminate()
